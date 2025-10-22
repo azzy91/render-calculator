@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Render Price Calculator</title>
+<style>
+  :root{--ink:#111;--dim:#60646b;--line:#e8eaf0;--accent:#5b8cff;--card:#f6f7fb}
+  html,body{margin:0;padding:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Inter,Arial,sans-serif;color:var(--ink);background:#fff}
+  .wrap{max-width:860px;margin:0 auto;padding:20px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0}
+  .title{font-size:clamp(22px,2.6vw,34px);margin:0}
+  .sub{color:var(--dim);margin:.25rem 0 1rem}
+  .row{margin:12px 0}
+  fieldset{border:none;padding:0;margin:0 0 8px}
+  .type {display:flex; gap:16px; flex-wrap:wrap;}
+  .radio{display:flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;cursor:pointer;user-select:none}
+  .radio input{accent-color:var(--accent)}
+  label.lbl{display:block;font-weight:600;margin-bottom:6px}
+  input.inp{width:100%;max-width:320px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-size:16px}
+  .summary{border-top:1px dashed var(--line);margin-top:16px;padding-top:12px}
+  .line{display:flex;justify-content:space-between;margin:8px 0;color:var(--dim)}
+  .total{display:flex;justify-content:space-between;font-size:26px;font-weight:800;margin-top:8px}
+  .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+  .btn{border:1px solid var(--accent);background:var(--accent);color:#fff;padding:10px 14px;border-radius:12px;font-weight:600;cursor:pointer}
+  .btn.secondary{background:#fff;color:var(--accent)}
+  .adminToggle{margin-left:auto;border:1px solid var(--line);background:#fff;padding:8px 12px;border-radius:10px;cursor:pointer}
+  .admin{border-style:dashed}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+  .help{color:var(--dim);font-size:13px}
+  details{color:var(--dim)}
+  @media print{
+    body *{visibility:hidden!important}
+    #calc, #calc *{visibility:visible!important}
+    #calc{position:absolute;left:0;top:0;width:100%}
+    #admin, #adminToggle, .actions .secondary, details{display:none!important}
+  }
+</style>
+</head>
+<body>
+<div id="calc" class="wrap">
+  <header>
+    <h1 class="title">Render Price Calculator</h1>
+    <div class="sub">Type × Quantity — instant estimate (no VAT).</div>
+    <button id="adminToggle" class="adminToggle" type="button" hidden>⚙️ Edit Pricing</button>
+  </header>
+
+  <section class="card">
+    <fieldset class="type">
+      <legend><strong>Render type</strong></legend>
+      <label class="radio"><input type="radio" name="rtype" value="interior" checked><span>Interior</span></label>
+      <label class="radio"><input type="radio" name="rtype" value="exterior"><span>Exterior</span></label>
+    </fieldset>
+
+    <div class="row">
+      <label for="qty" class="lbl">Number of images</label>
+      <input id="qty" class="inp" type="number" min="1" step="1" value="1">
+    </div>
+
+    <div class="summary">
+      <div class="line"><span>Price per image (avg):</span><strong id="unit">€0</strong></div>
+      <div class="total"><span>Total price:</span><strong id="total">€0</strong></div>
+    </div>
+
+    <div class="actions">
+      <button id="btnPdf" class="btn" type="button">Download this estimate (PDF)</button>
+      <button id="btnCopy" class="btn secondary" type="button">Copy breakdown</button>
+    </div>
+
+    <details class="row">
+      <summary>How this is calculated</summary>
+      <ul>
+        <li>Interior base: €300; Exterior base: €380.</li>
+        <li>Each additional image is discounted by 12.5% (you can change to 10–15%).</li>
+        <li>Unit price cannot drop below 30% of base.</li>
+        <li>VAT not included.</li>
+      </ul>
+    </details>
+  </section>
+
+  <section id="admin" class="card admin" hidden>
+    <h3>Pricing (Admin)</h3>
+    <div class="grid">
+      <div>
+        <label class="lbl" for="baseInterior">Base: Interior (€)</label>
+        <input id="baseInterior" class="inp" type="number" step="1" min="0">
+      </div>
+      <div>
+        <label class="lbl" for="baseExterior">Base: Exterior (€)</label>
+        <input id="baseExterior" class="inp" type="number" step="1" min="0">
+      </div>
+      <div>
+        <label class="lbl" for="discountPct">Per-additional-image discount %</label>
+        <input id="discountPct" class="inp" type="number" step="0.1" min="10" max="15">
+      </div>
+      <div>
+        <label class="lbl" for="floorPct">Minimum unit price floor (% of base)</label>
+        <input id="floorPct" class="inp" type="number" step="1" min="0" max="100">
+      </div>
+    </div>
+    <div class="actions" style="margin-top:12px">
+      <button id="btnSave" class="btn" type="button">Save</button>
+      <button id="btnReset" class="btn secondary" type="button">Reset to defaults</button>
+      <button id="btnHide" class="btn secondary" type="button">Hide Admin</button>
+    </div>
+    <p class="help">Open this editor by adding <code>?admin=1</code> to the URL or press <strong>Shift+E</strong> three times. Settings are saved locally in your browser.</p>
+  </section>
+</div>
+
+<script>
+(function(){
+  const $ = (id)=>document.getElementById(id);
+  const defaults = { baseInterior:300, baseExterior:380, discountPct:12.5, floorPct:30 };
+  const LS_KEY='rc_pricing_v1'; const ADMIN_KEY='rc_admin_enabled';
+
+  function euro(n){ try{ return new Intl.NumberFormat('sl-SI',{style:'currency',currency:'EUR'}).format(n); }catch(_){ return '€'+(Math.round(n*100)/100).toFixed(2);} }
+  function load(){ try{return Object.assign({}, defaults, JSON.parse(localStorage.getItem(LS_KEY)||'{}'));}catch(_){return {...defaults};} }
+  function save(o){ localStorage.setItem(LS_KEY, JSON.stringify(o)); }
+
+  const params = new URLSearchParams(location.search);
+  if (params.get('admin')==='1') localStorage.setItem(ADMIN_KEY,'1');
+
+  const qty = $('qty'), unit=$('unit'), total=$('total');
+  const adminToggle=$('adminToggle'), admin=$('admin');
+  const baseInterior=$('baseInterior'), baseExterior=$('baseExterior'), discountPct=$('discountPct'), floorPct=$('floorPct');
+  const btnSave=$('btnSave'), btnReset=$('btnReset'), btnHide=$('btnHide');
+  const btnPdf=$('btnPdf'), btnCopy=$('btnCopy');
+
+  function showAdminToggle(){ adminToggle.hidden=false; }
+  if (localStorage.getItem(ADMIN_KEY)==='1') showAdminToggle();
+  let taps=0; document.addEventListener('keydown',e=>{ if(e.key.toLowerCase()==='e' && e.shiftKey){ taps++; if(taps>=3){ localStorage.setItem(ADMIN_KEY,'1'); showAdminToggle(); } setTimeout(()=>taps=0,1200);} });
+
+  adminToggle.addEventListener('click', ()=> admin.hidden = !admin.hidden);
+  btnHide.addEventListener('click', ()=> admin.hidden = true);
+
+  let PRC = load();
+  function fillAdmin(){
+    baseInterior.value = PRC.baseInterior;
+    baseExterior.value = PRC.baseExterior;
+    discountPct.value = PRC.discountPct;
+    floorPct.value = PRC.floorPct;
+  }
+  fillAdmin();
+
+  btnSave.addEventListener('click', ()=>{
+    PRC = {
+      baseInterior: +baseInterior.value || defaults.baseInterior,
+      baseExterior: +baseExterior.value || defaults.baseExterior,
+      discountPct: Math.min(15, Math.max(10, +discountPct.value || defaults.discountPct)),
+      floorPct: Math.min(100, Math.max(0, +floorPct.value || defaults.floorPct))
+    };
+    save(PRC); update(); alert('Saved ✅');
+  });
+  btnReset.addEventListener('click', ()=>{ PRC={...defaults}; save(PRC); fillAdmin(); update(); alert('Reset to defaults.'); });
+
+  function typeVal(){
+    const r = document.querySelector('input[name="rtype"]:checked');
+    return r ? r.value : 'interior';
+  }
+  function computeTotal(type, q){
+    const base = (type==='interior') ? PRC.baseInterior : PRC.baseExterior;
+    const d = PRC.discountPct/100;
+    const floor = base * (PRC.floorPct/100);
+    let sum=0;
+    for (let k=1;k<=q;k++){
+      const factor = Math.pow(1-d, k-1);
+      const price = Math.max(base*factor, floor);
+      sum += price;
+    }
+    return { total: sum, avg: sum/q };
+  }
+  function update(){
+    const q = Math.max(1, parseInt(qty.value||'1',10));
+    qty.value = q;
+    const {total:t, avg:a} = computeTotal(typeVal(), q);
+    unit.textContent = euro(a);
+    total.textContent = euro(t);
+  }
+  document.querySelectorAll('input[name="rtype"]').forEach(r=>{
+    r.addEventListener('change', update);
+    r.addEventListener('input', update);
+  });
+  qty.addEventListener('input', update);
+  qty.addEventListener('change', update);
+
+  btnPdf.addEventListener('click', ()=> window.print());
+  btnCopy.addEventListener('click', ()=>{
+    const q = Math.max(1, parseInt(qty.value||'1',10));
+    const ct = typeVal();
+    const { total:t, avg:a } = computeTotal(ct, q);
+    const lines = [
+      `Render type: ${ct[0].toUpperCase()+ct.slice(1)}`,
+      `Quantity: ${q}`,
+      `Average price per image: ${euro(a)}`,
+      `Total: ${euro(t)}`,
+      '',
+      'Pricing model:',
+      `• Base price — Interior €${PRC.baseInterior}, Exterior €${PRC.baseExterior}`,
+      `• Per-additional-image discount: ${PRC.discountPct}% (compounded)`,
+      `• Unit price floor: ${PRC.floorPct}% of base`,
+      `• VAT not included`
+    ].join('\n');
+    navigator.clipboard.writeText(lines).then(()=>{
+      btnCopy.textContent='Copied ✓'; setTimeout(()=>btnCopy.textContent='Copy breakdown',1500);
+    });
+  });
+
+  update();
+})();
+</script>
+</body>
+</html>
